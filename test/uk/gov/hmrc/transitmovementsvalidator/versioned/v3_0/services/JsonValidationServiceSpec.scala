@@ -370,13 +370,12 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
       val result = sut.validate(MessageType.DeclarationData, source)
 
       whenReady(result.value) {
-        e =>
-          e mustBe Left(
-            FailedToParse(
-              """Unexpected close marker '}': expected ']' (for root starting at [line: 1, column: 0])
-              | at [line: 73, column: 2]""".stripMargin
-            )
+        _ mustBe Left(
+          FailedToParse(
+            """Unexpected close marker '}': no open Object to close
+              | at [line: 73, column: 1]""".stripMargin
           )
+        )
       }
     }
 
@@ -388,7 +387,7 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
         case Failure(x: JsonParseException) =>
           sut.stripSource(x.getMessage) mustBe
             """Unexpected character ('n' (code 110)): was expecting double-quote to start field name
-              | at [line: 1, column: 4]""".stripMargin
+              | at [line: 1, column: 3]""".stripMargin
         case _ => fail("A JsonParseException was not thrown")
       }
     }

@@ -114,6 +114,6 @@ class JsonValidationService @Inject() extends Logging {
   //
   // A test will break if this stops working due to upgrades.
   def stripSource(message: String): String =
-    message.replace("Source: (org.apache.pekko.stream.impl.io.InputStreamAdapter); ", "")
+    message.replace("Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); ", "")
 
 }
