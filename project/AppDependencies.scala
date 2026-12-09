@@ -10,7 +10,6 @@ object AppDependencies {
     "uk.gov.hmrc"       %% "bootstrap-backend-play-30"       % boostrapPlayVersion,
     "org.typelevel"     %% "cats-core"                       % catsVersion,
     "com.networknt"      % "json-schema-validator"           % "1.0.70" exclude ("org.slf4j", "slf4j-api"),
-    "tools.jackson.core" % "jackson-databind"                % "3.3.0",
     "org.apache.pekko"  %% "pekko-connectors-xml"            % pekkoVersion,
     "org.apache.pekko"  %% "pekko-connectors-json-streaming" % pekkoVersion
   )
