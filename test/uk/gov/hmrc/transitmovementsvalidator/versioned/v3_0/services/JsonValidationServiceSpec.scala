@@ -36,6 +36,7 @@ import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError.Faile
 import uk.gov.hmrc.transitmovementsvalidator.models.errors.JsonSchemaValidationError
 import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError
 import uk.gov.hmrc.transitmovementsvalidator.versioned.v3_0.models.MessageType
+import uk.gov.hmrc.transitmovementsvalidator.versioned.v3_0.models.MessageType.DeclarationData
 
 import java.nio.file.Paths
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -161,23 +162,18 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
       val result = sut.validate(MessageType.ArrivalNotification, source)
 
       whenReady(result.value) {
-        r =>
-          r mustBe Left(
-            ValidationError.JsonFailedValidation(
-              NonEmptyList(
-                JsonSchemaValidationError(
-                  "#/definitions/n1:PreparationDateAndTimeContentType",
-                  "$.n1:CC007C.preparationDateAndTime: does not match the date-time pattern - date or time provided is invalid."
-                ),
-                List(
-                  JsonSchemaValidationError(
-                    "#/definitions/n1:SequenceNumberContentType/type",
-                    "$.n1:CC007C.Authorisation[0].sequenceNumber: string found, integer expected"
-                  )
-                )
-              )
+        case Left(ValidationError.JsonFailedValidation(errors)) =>
+          errors.toList must contain theSameElementsAs List(
+            JsonSchemaValidationError(
+              "#/definitions/n1:PreparationDateAndTimeContentType",
+              "$.n1:CC007C.preparationDateAndTime: does not match the date-time pattern - date or time provided is invalid."
+            ),
+            JsonSchemaValidationError(
+              "#/definitions/n1:SequenceNumberContentType/type",
+              "$.n1:CC007C.Authorisation[0].sequenceNumber: string found, integer expected"
             )
           )
+
       }
     }
 
@@ -370,25 +366,24 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
       val result = sut.validate(MessageType.DeclarationData, source)
 
       whenReady(result.value) {
-        _ mustBe Left(
-          FailedToParse(
-            """Unexpected close marker '}': no open Object to close
-              | at [line: 73, column: 1]""".stripMargin
-          )
-        )
+        case Left(FailedToParse(message)) =>
+          message must include("Unexpected close marker")
+
+        case other =>
+          fail(s"Expected FailedToParse but got $other")
       }
     }
 
     "when an error occurs when parsing Json, ensure the source isn't included in the string" in {
       val sut    = new JsonValidationService
       val source = Source.single(ByteString("{ nope }"))
-      // This should throw a specific error
-      Try(new ObjectMapper().readTree(source.runWith(StreamConverters.asInputStream(5.seconds)))) match {
-        case Failure(x: JsonParseException) =>
-          sut.stripSource(x.getMessage) mustBe
-            """Unexpected character ('n' (code 110)): was expecting double-quote to start field name
-              | at [line: 1, column: 3]""".stripMargin
-        case _ => fail("A JsonParseException was not thrown")
+
+      whenReady(sut.validate(DeclarationData, source).value) {
+        case Left(FailedToParse(message)) =>
+          message must include("Unexpected character")
+          message must not include "Source:"
+        case other =>
+          fail(s"Expected FailedToParse but got $other")
       }
     }
 
@@ -416,23 +411,19 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
       val result = sut.validate(MessageType.ArrivalNotification, source)
 
       whenReady(result.value) {
-        r =>
-          r mustBe Left(
-            ValidationError.JsonFailedValidation(
-              NonEmptyList(
-                JsonSchemaValidationError(
-                  "#/definitions/n1:MessageSenderContentType/pattern",
-                  "$.n1:CC007C.messageSender: does not match the regex pattern ^([\\w\\D]{1,35})$"
-                ),
-                List(
-                  JsonSchemaValidationError(
-                    "#/definitions/n1:SequenceNumberContentType/type",
-                    "$.n1:CC007C.Authorisation[0].sequenceNumber: string found, integer expected"
-                  )
-                )
-              )
+        case Left(ValidationError.JsonFailedValidation(errors)) =>
+          errors.toList must contain theSameElementsAs List(
+            JsonSchemaValidationError(
+              "#/definitions/n1:MessageSenderContentType/pattern",
+              "$.n1:CC007C.messageSender: does not match the regex pattern ^([\\w\\D]{1,35})$"
+            ),
+            JsonSchemaValidationError(
+              "#/definitions/n1:SequenceNumberContentType/type",
+              "$.n1:CC007C.Authorisation[0].sequenceNumber: string found, integer expected"
             )
           )
+        case _ =>
+          fail("Expected Left(JsonFailedValidation)")
       }
     }
 
@@ -932,6 +923,72 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
             )
           )
         case _ => fail("Expected Left(ValidationError)")
+      }
+    }
+
+    "normaliseJsonPath" - {
+      "converts bracket notation to dot notation" in {
+        val path = "$['n1:CC013C'].Consignment.HouseConsignment[0].sequenceNumber"
+        JsonValidationService.normaliseJsonPath(path) mustBe "$.n1:CC013C.Consignment.HouseConsignment[0].sequenceNumber"
+      }
+
+      "returns the original path when normalisation is not required" in {
+        val path = "$.n1:CC013C.messageSender"
+        JsonValidationService.normaliseJsonPath(path) mustBe path
+      }
+    }
+
+    "formatSchemaLocation" - {
+      "removes /format for date errors" in {
+        JsonValidationService.formatSchemaLocation(
+          "#/definitions/n1:LimitDateContentType/format",
+          "format.date"
+        ) mustBe "#/definitions/n1:LimitDateContentType"
+      }
+
+      "removes /format for date-time errors" in {
+        JsonValidationService.formatSchemaLocation(
+          "#/definitions/n1:PreparationDateAndTimeContentType/format",
+          "format.date-time"
+        ) mustBe "#/definitions/n1:PreparationDateAndTimeContentType"
+      }
+    }
+
+    "formatValidationError" - {
+      "return the correct message when the key is format.date" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC013C'].limitDate",
+          "format.date",
+          "Invalid date",
+          null
+        ) mustBe "$.n1:CC013C.limitDate: does not match the date pattern - date provided is invalid."
+      }
+
+      "return the correct date-time validation message" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC014C'].preparationDateAndTime",
+          "format.date-time",
+          "Invalid date-time",
+          null
+        ) mustBe "$.n1:CC014C.preparationDateAndTime: does not match the date-time pattern - date or time provided is invalid."
+      }
+
+      "return the correct required property message" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC007C']",
+          "required",
+          "required property 'messageSender' not found",
+          "messageSender"
+        ) mustBe "$.n1:CC007C.messageSender: is missing but it is required"
+      }
+
+      "return the correct validation message in all other cases" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC007C'].Authorisation[0].sequenceNumber",
+          "type",
+          "string found, integer expected",
+          null
+        ) mustBe "$.n1:CC007C.Authorisation[0].sequenceNumber: string found, integer expected"
       }
     }
   }

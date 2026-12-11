@@ -25,28 +25,28 @@ class DateTimeFormatSpec extends AnyFreeSpec with Matchers with ScalaCheckProper
 
   "matches" - {
     "is true for a datetime that can be parsed" in {
-      DateTimeFormat.matches("2022-10-25T00:01:02") mustBe true
+      DateTimeFormat.isValid("2022-10-25T00:01:02") mustBe true
     }
 
     "is true for a datetime with milliseconds can be parsed" in {
-      DateTimeFormat.matches("2022-10-25T00:01:02.000") mustBe true
+      DateTimeFormat.isValid("2022-10-25T00:01:02.000") mustBe true
     }
 
     "is false for just a date" in {
-      DateTimeFormat.matches("2022-14-25") mustBe false
+      DateTimeFormat.isValid("2022-14-25") mustBe false
     }
 
     "is false for a datetime that cannot be parsed due to an incorrect date" in {
-      DateTimeFormat.matches("2022-14-25T00:01:02") mustBe false
+      DateTimeFormat.isValid("2022-14-25T00:01:02") mustBe false
     }
 
     "is false for a datetime that cannot be parsed due to an incorrect time" in {
-      DateTimeFormat.matches("2022-12-25T34:01:02") mustBe false
+      DateTimeFormat.isValid("2022-12-25T34:01:02") mustBe false
     }
 
     "is false for a datetime that cannot be parsed due a random string" in forAll(Gen.alphaNumStr) {
       string =>
-        DateTimeFormat.matches(string) mustBe false
+        DateTimeFormat.isValid(string) mustBe false
     }
   }
 
