@@ -25,20 +25,20 @@ class DateFormatSpec extends AnyFreeSpec with Matchers with ScalaCheckPropertyCh
 
   "matches" - {
     "is true for a date that can be parsed" in {
-      DateFormat.matches("2022-10-25") mustBe true
+      DateFormat.isValid("2022-10-25") mustBe true
     }
 
     "is false for a date that cannot be parsed" in {
-      DateFormat.matches("2022-14-25") mustBe false
+      DateFormat.isValid("2022-14-25") mustBe false
     }
 
     "is false for a datetime that cannot be parsed" in {
-      DateFormat.matches("2022-14-25") mustBe false
+      DateFormat.isValid("2022-14-25") mustBe false
     }
 
     "is false for a date that cannot be parsed due a random string" in forAll(Gen.alphaNumStr) {
       string =>
-        DateFormat.matches(string) mustBe false
+        DateFormat.isValid(string) mustBe false
     }
   }
 

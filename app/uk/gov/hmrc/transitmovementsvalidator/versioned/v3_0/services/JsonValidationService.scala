@@ -18,19 +18,22 @@ package uk.gov.hmrc.transitmovementsvalidator.versioned.v3_0.services
 
 import cats.data.EitherT
 import cats.data.NonEmptyList
-import com.fasterxml.jackson.core.JsonParseException
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.networknt.schema.JsonMetaSchema
-import com.networknt.schema.JsonSchema
-import com.networknt.schema.JsonSchemaFactory
-import com.networknt.schema.ValidationMessage
+import com.networknt.schema.path.PathType
+import com.networknt.schema.SchemaRegistryConfig
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import com.networknt.schema.dialect.Dialect
+import com.networknt.schema.dialect.Dialects
+import com.networknt.schema.Schema
+import com.networknt.schema.SchemaRegistry
+import com.networknt.schema.Error
+import tools.jackson.core.exc.StreamReadException
 import org.apache.pekko.stream.Materializer
 import org.apache.pekko.stream.scaladsl.Source
 import org.apache.pekko.stream.scaladsl.StreamConverters
 import org.apache.pekko.util.ByteString
 import play.api.Logging
+import tools.jackson.databind.json.JsonMapper
 import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError.FailedToParse
 import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError.JsonFailedValidation
 import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError.Unexpected
@@ -39,7 +42,6 @@ import uk.gov.hmrc.transitmovementsvalidator.models.errors.ValidationError
 import uk.gov.hmrc.transitmovementsvalidator.utils.jsonformats.DateFormat
 import uk.gov.hmrc.transitmovementsvalidator.utils.jsonformats.DateTimeFormat
 import uk.gov.hmrc.transitmovementsvalidator.versioned.v3_0.models.MessageType
-
 import javax.inject.Inject
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.ExecutionContext
@@ -52,22 +54,68 @@ import scala.util.Using
 
 object JsonValidationService {
 
-  private lazy val formatOverrides = JsonMetaSchema
-    .builder(JsonMetaSchema.getV7.getUri, JsonMetaSchema.getV7)
-    .addFormat(DateFormat)
-    .addFormat(DateTimeFormat)
+  private lazy val formatOverrides = Dialect
+    .builder(Dialects.getDraft7.getId, Dialects.getDraft7)
+    .format(DateFormat)
+    .format(DateTimeFormat)
     .build()
 
-  lazy val factory: JsonSchemaFactory =
-    new JsonSchemaFactory.Builder()
-      .defaultMetaSchemaURI(JsonMetaSchema.getV7.getUri)
-      .addMetaSchema(formatOverrides)
-      .build()
+  lazy val factory: SchemaRegistry =
+    SchemaRegistry.withDialect(
+      formatOverrides,
+      builder =>
+        builder.schemaRegistryConfig(
+          SchemaRegistryConfig
+            .builder()
+            .pathType(PathType.JSON_PATH)
+            .build()
+        )
+    )
+
+  private[services] def normaliseJsonPath(path: String): String = {
+    val pattern = """^\$\['([^']+)'\]""".r
+
+    pattern.findPrefixMatchOf(path) match {
+      case Some(m) =>
+        s"$$.${m.group(1)}${path.substring(m.end)}"
+      case None =>
+        path
+    }
+  }
+
+  private[services] def formatSchemaLocation(schemaLocation: String, messageKey: String): String =
+    messageKey match {
+      case "format.date" | "format.date-time" =>
+        schemaLocation.stripSuffix("/format")
+      case _ =>
+        schemaLocation
+    }
+
+  private[services] def formatValidationError(path: String, messageKey: String, message: String, property: String): String = {
+    val normalisedPath = normaliseJsonPath(path)
+
+    messageKey match {
+      case "format.date" =>
+        s"$normalisedPath: does not match the date pattern - date provided is invalid."
+      case "format.date-time" =>
+        s"$normalisedPath: does not match the date-time pattern - date or time provided is invalid."
+      case "required" if property != null =>
+        s"$normalisedPath.$property: is missing but it is required"
+      case _ =>
+        s"$normalisedPath: $message"
+
+    }
+  }
 }
 
 class JsonValidationService @Inject() extends Logging {
+  import JsonValidationService.formatSchemaLocation
+  import JsonValidationService.formatValidationError
 
-  private val mapper = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+  private val mapper = JsonMapper
+    .builder()
+    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+    .build()
 
   private val schemaValidators = MessageType.values
     .map(
@@ -84,24 +132,28 @@ class JsonValidationService @Inject() extends Logging {
       validateJson(source, schemaValidator) match {
         case Success(errors) if errors.isEmpty => Future.successful(Right(()))
         case Success(errors)                   =>
-          val validationErrors = errors.map(
-            e => JsonSchemaValidationError(e.getSchemaPath, e.getMessage)
-          )
+          val validationErrors = errors.map {
+            e =>
+              JsonSchemaValidationError(
+                formatSchemaLocation(e.getSchemaLocation.toString, e.getMessageKey),
+                formatValidationError(e.getInstanceLocation.toString, e.getMessageKey, e.getMessage, e.getProperty)
+              )
+          }
 
-          Future.successful(Left(JsonFailedValidation(NonEmptyList.fromListUnsafe(validationErrors.toList))))
-        case Failure(thr: JsonParseException) => Future.successful(Left(FailedToParse(stripSource(thr.getMessage))))
-        case Failure(thr)                     =>
+          Future.successful(Left(JsonFailedValidation(NonEmptyList.fromListUnsafe(validationErrors))))
+        case Failure(thr: StreamReadException) => Future.successful(Left(FailedToParse(stripSource(thr.getMessage))))
+        case Failure(thr)                      =>
           logger
             .error(s"Validate Json Internal server error occurred : $thr", thr)
           Future.successful(Left(Unexpected(Some(thr))))
       }
     }
 
-  private def validateJson(source: Source[ByteString, ?], schemaValidator: JsonSchema)(implicit materializer: Materializer): Try[Set[ValidationMessage]] =
+  private def validateJson(source: Source[ByteString, ?], schemaValidator: Schema)(implicit materializer: Materializer): Try[List[Error]] =
     Using(source.runWith(StreamConverters.asInputStream(20.seconds))) {
       jsonInput =>
         val jsonNode: JsonNode = mapper.readTree(jsonInput)
-        schemaValidator.validate(jsonNode).asScala.toSet
+        schemaValidator.validate(jsonNode).asScala.toList
     }
 
   // Unfortunately, the JsonParseException contains an implementation detail that's just going to confuse
