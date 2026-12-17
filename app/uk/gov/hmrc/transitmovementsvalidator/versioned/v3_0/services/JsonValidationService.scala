@@ -75,12 +75,14 @@ object JsonValidationService {
   private[services] def normaliseJsonPath(path: String): String = {
     val pattern = """^\$\['([^']+)'\]""".r
 
-    pattern.findPrefixMatchOf(path) match {
+    val normalisedPath = pattern.findPrefixMatchOf(path) match {
       case Some(m) =>
         s"$$.${m.group(1)}${path.substring(m.end)}"
       case None =>
         path
     }
+
+    normalisedPath.replace("['@PhaseID']", ".@PhaseID")
   }
 
   private[services] def formatSchemaLocation(schemaLocation: String, messageKey: String): String =
@@ -101,6 +103,12 @@ object JsonValidationService {
         s"$normalisedPath: does not match the date-time pattern - date or time provided is invalid."
       case "required" if property != null =>
         s"$normalisedPath.$property: is missing but it is required"
+      case "additionalProperties" if property != null =>
+        s"$normalisedPath.$property: is not defined in the schema and the schema does not allow additional properties"
+      case "maxLength" =>
+        s"$normalisedPath: ${message.replace("must be at most", "may only be")}"
+      case "enum" =>
+        s"$normalisedPath: ${message.replace("\"", "")}"
       case _ =>
         s"$normalisedPath: $message"
 

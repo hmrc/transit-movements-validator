@@ -982,6 +982,41 @@ class JsonValidationServiceSpec extends AnyFreeSpec with Matchers with MockitoSu
         ) mustBe "$.n1:CC007C.messageSender: is missing but it is required"
       }
 
+      "return the correct additionalProperties error message" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC007C'].Consignment",
+          "additionalProperties",
+          "property 'Incident' is not defined in the schema and the schema does not allow additional properties",
+          "Incident"
+        ) mustBe
+          "$.n1:CC007C.Consignment.Incident: is not defined in the schema and the schema does not allow additional properties"
+      }
+
+      "return the correct maxLength error message" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC014C'].HolderOfTheTransitProcedure.TIRHolderIdentificationNumber",
+          "maxLength",
+          "must be at most 17 characters long",
+          null
+        ) mustBe
+          "$.n1:CC014C.HolderOfTheTransitProcedure.TIRHolderIdentificationNumber: may only be 17 characters long"
+      }
+
+      "normalise attribute paths" in {
+        JsonValidationService.normaliseJsonPath(
+          "$['n1:CC044C']['@PhaseID']"
+        ) mustBe "$.n1:CC044C.@PhaseID"
+      }
+
+      "return the correct enum validation message" in {
+        JsonValidationService.formatValidationError(
+          "$['n1:CC044C']['@PhaseID']",
+          "enum",
+          """does not have a value in the enumeration ["NCTS5.1", "NCTS5.0", "NCTS6"]""",
+          null
+        ) mustBe "$.n1:CC044C.@PhaseID: does not have a value in the enumeration [NCTS5.1, NCTS5.0, NCTS6]"
+      }
+
       "return the correct validation message in all other cases" in {
         JsonValidationService.formatValidationError(
           "$['n1:CC007C'].Authorisation[0].sequenceNumber",
