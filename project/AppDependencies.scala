@@ -3,7 +3,7 @@ import sbt.*
 object AppDependencies {
 
   private val catsVersion         = "2.13.0"
-  private val boostrapPlayVersion = "10.9.0"
+  private val boostrapPlayVersion = "10.10.0"
   private val pekkoVersion        = "1.0.2"
 
   val compile = Seq(
