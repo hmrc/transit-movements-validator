@@ -16,12 +16,19 @@
 
 package uk.gov.hmrc.transitmovementsvalidator.utils.jsonformats
 
-import com.networknt.schema.AbstractFormat
+import com.networknt.schema.format.Format
+import com.networknt.schema.ExecutionContext
 
 import java.time.LocalDateTime
 import scala.util.Try
 
-object DateTimeFormat extends AbstractFormat("date-time", "- date or time provided is invalid.") {
+object DateTimeFormat extends Format {
+  override def getName: String = "date-time"
 
-  override def matches(value: String): Boolean = Try(LocalDateTime.parse(value)).isSuccess
+  override def getMessageKey: String = "format.date-time" // "- date or time provided is invalid."
+
+  override def matches(executionContext: ExecutionContext, value: String): Boolean = isValid(value)
+
+  def isValid(value: String): Boolean = Try(LocalDateTime.parse(value)).isSuccess
+
 }

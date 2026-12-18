@@ -7,11 +7,11 @@ object AppDependencies {
   private val pekkoVersion        = "1.0.2"
 
   val compile = Seq(
-    "uk.gov.hmrc"       %% "bootstrap-backend-play-30"       % boostrapPlayVersion,
-    "org.typelevel"     %% "cats-core"                       % catsVersion,
-    "com.networknt"      % "json-schema-validator"           % "1.0.70" exclude ("org.slf4j", "slf4j-api"),
-    "org.apache.pekko"  %% "pekko-connectors-xml"            % pekkoVersion,
-    "org.apache.pekko"  %% "pekko-connectors-json-streaming" % pekkoVersion
+    "uk.gov.hmrc"      %% "bootstrap-backend-play-30"       % boostrapPlayVersion,
+    "org.typelevel"    %% "cats-core"                       % catsVersion,
+    "com.networknt"     % "json-schema-validator"           % "3.0.9" exclude ("org.slf4j", "slf4j-api"),
+    "org.apache.pekko" %% "pekko-connectors-xml"            % pekkoVersion,
+    "org.apache.pekko" %% "pekko-connectors-json-streaming" % pekkoVersion
   )
 
   val test = Seq(
